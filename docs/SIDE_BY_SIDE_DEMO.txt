@@ -1,0 +1,133 @@
+===========================================================================
+ RouteGuard — SIDE-BY-SIDE DEMO  (Dashboard + Cisco Packet Tracer in sync)
+===========================================================================
+ Set up TWO windows next to each other:
+   LEFT  = RouteGuard SOC dashboard (open routeguard_soc.html in a browser)
+   RIGHT = Cisco Packet Tracer (your network)
+
+ For each step: do the DASHBOARD action, then paste the PACKET TRACER
+ command, then point at the PROOF in both windows.
+ Attacker commands -> R-ATTACKER (CLI tab).  Checks -> R1-HQ (CLI tab).
+ After any Packet Tracer change, wait ~40 s before "show ip route".
+===========================================================================
+
+
+STEP 0 — START CLEAN
+---------------------------------------------------------------------------
+DASHBOARD : click "Reset"  (everything SECURE, Defense OFF)
+PKT TRACER: on R1-HQ ->  show ip interface g0/0
+            confirm "Inbound access list is not set"  (defense OFF)
+SAY: "Here is a healthy network. Both the dashboard and the router agree:
+      everything is secure."
+
+
+STEP 1 — BLACKHOLE ATTACK  (prove the attack works)
+---------------------------------------------------------------------------
+DASHBOARD : click "Launch Blackhole"
+            -> R1-HQ turns RED, a CRITICAL alert appears, routing table
+               shows 10.0.3.0/24 via 10.0.1.254
+
+PKT TRACER: paste into R-ATTACKER:
+enable
+configure terminal
+interface g0/0
+ no shutdown
+exit
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0
+exit
+interface loopback0
+ ip address 10.0.3.254 255.255.255.0
+ no shutdown
+end
+
+PROOF (wait ~40 s, then on R1-HQ):  show ip route
+      -> R  10.0.3.0/24 [120/1] via 10.0.1.254
+SAY: "The dashboard detected it instantly, and the real router confirms it —
+      the Data Centre route now points to the attacker."
+
+
+STEP 2 — DEFENSE ON  (prove the defense works)
+---------------------------------------------------------------------------
+DASHBOARD : flip the "Defense" switch to ON
+            -> alert shows BLOCKED, R1-HQ returns to SECURE
+
+PKT TRACER: paste into R1-HQ:
+configure terminal
+no access-list 150
+access-list 150 deny udp any any eq 520
+access-list 150 permit ip any any
+interface g0/0
+ ip access-group 150 in
+end
+
+PROOF (wait ~40 s, then on R1-HQ):
+   show access-lists   -> ACL 150 "deny udp any any eq 520 (NN matches)"  rising
+   clear ip route *
+   show ip route        -> 10.0.3.0/24 back to [120/2] via 172.16.12.2
+SAY: "With the defense on, the dashboard shows the attack blocked, and the
+      router drops every rogue update — the real route is restored."
+
+
+STEP 3 — SPOOFED DEFAULT ROUTE  (second attack, defense OFF again)
+---------------------------------------------------------------------------
+DASHBOARD : click "Reset", make sure Defense is OFF, then click
+            "Spoofed Default"  -> CRITICAL alert, 0.0.0.0/0 via attacker
+
+PKT TRACER: turn the defense OFF first, then run the attack.
+   On R1-HQ:
+configure terminal
+interface g0/0
+ no ip access-group 150 in
+end
+   On R-ATTACKER:
+configure terminal
+ip route 0.0.0.0 0.0.0.0 null0
+router rip
+ default-information originate
+end
+
+PROOF (wait ~40 s, then on R1-HQ):  show ip route
+      -> Gateway of last resort is 10.0.1.254
+      -> R*  0.0.0.0/0 [120/1] via 10.0.1.254
+SAY: "Same story for a default-route hijack — the dashboard and the router
+      both show the attacker has become the gateway for all traffic."
+
+
+STEP 4 — HARDEN AGAIN & FINISH  (prove recovery)
+---------------------------------------------------------------------------
+DASHBOARD : click "Apply Hardening"  (network restored, SECURE)
+
+PKT TRACER: remove the attack on R-ATTACKER:
+configure terminal
+no router rip
+no ip route 0.0.0.0 0.0.0.0 null0
+end
+   Re-apply the defense on R1-HQ:
+configure terminal
+interface g0/0
+ ip access-group 150 in
+end
+
+PROOF (R1-HQ):  clear ip route *   then   show ip route
+      -> clean baseline, no 0.0.0.0/0, Gateway of last resort not set
+SAY: "Defense re-applied — the network is healthy again on both screens."
+
+
+===========================================================================
+ WHAT EACH SCREEN PROVES
+===========================================================================
+ Dashboard (left)         | Packet Tracer (right)          | Proves
+ -------------------------+--------------------------------+----------------
+ CRITICAL alert + red node| show ip route = rogue route    | attack works
+ Defense ON = BLOCKED     | ACL 150 deny counter climbing  | defense works
+ Node back to SECURE      | route back to 172.16.12.2      | recovery works
+
+ TIP: the dashboard is instant; Packet Tracer needs ~40 s for RIP. So click
+ the dashboard first (it reacts live), then let Packet Tracer catch up while
+ you narrate — by the time you run "show ip route" it will match.
+
+ KEYBOARD (dashboard): 1=Blackhole  2=Poisoning  3=Spoof  D=Defense  R=Reset
+===========================================================================

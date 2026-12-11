@@ -1,0 +1,328 @@
+===========================================================================
+ RouteGuard - PRESENTATION RUNBOOK (beginner-friendly)
+ Detection and Prevention of Routing Attacks in Enterprise Networks
+===========================================================================
+
+You will use only TWO programs:
+  A) CISCO PACKET TRACER  - your network drawing with the routers
+  B) VS CODE              - where the Python code runs
+
+Before you start: open BOTH programs and put them side by side on screen.
+  - In Packet Tracer, open your file: routing-attack-lab.pkt
+  - In VS Code, open the folder E:\routing-attack-lab, then open the
+    terminal: top menu -> Terminal -> New Terminal. A box appears at the
+    bottom. That box is where "VS CODE" steps are typed.
+
+---------------------------------------------------------------------------
+ HOW TO PASTE INTO A ROUTER (Packet Tracer)  - you do this a lot
+---------------------------------------------------------------------------
+  1. In Packet Tracer, CLICK the router (e.g. the one labelled R1-HQ).
+  2. A window opens. CLICK the tab at the top named  CLI
+  3. CLICK once inside the big black area.
+  4. Press Ctrl+V to paste, then press Enter.
+  5. Close the window (X) when done, or just click another device.
+
+ HOW TO PASTE INTO VS CODE
+  1. CLICK inside the terminal box at the bottom of VS Code.
+  2. Press Ctrl+V to paste (or type the command), then press Enter.
+
+ HOW TO PING FROM THE PC (Packet Tracer)
+  1. CLICK the computer labelled PC-CLIENT.
+  2. CLICK the tab named  Desktop
+  3. CLICK the icon named  Command Prompt
+  4. Type the ping command and press Enter.
+
+ If a router ever says "% Invalid input", type the word  enable  and
+ press Enter, then try your command again.
+===========================================================================
+
+
+###########################################################################
+ PHASE 0 - BEFORE THE PRESENTATION (do this privately to start clean)
+###########################################################################
+
+----- STEP 0.1 -----------------------------------------------------------
+PROGRAM: VS CODE  (click the terminal box at the bottom, paste, Enter)
+WHY: checks all the code works. You want to see "Ran 49 tests ... OK".
+
+python -m unittest discover -s tests -v
+
+
+----- STEP 0.2 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: the router R-ATTACKER  ->  CLI tab  ->  click black area  -> paste
+WHY: makes sure the attacker is switched OFF to begin with.
+
+enable
+configure terminal
+interface g0/0
+ shutdown
+end
+
+
+----- STEP 0.3 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: the router R1-HQ  ->  CLI tab  ->  click black area  -> paste
+WHY: checks the defense is ON. You should see "ip access-group 150 in".
+
+enable
+show running-config interface g0/0
+
+   If "ip access-group 150 in" is NOT shown, paste this to add it:
+
+configure terminal
+interface g0/0
+ ip access-group 150 in
+end
+write memory
+
+
+###########################################################################
+ PHASE 1 - "HERE IS A HEALTHY NETWORK"
+###########################################################################
+SAY OUT LOUD: "Three sites - HQ, Branch, Data Centre - running RIPv2.
+              Everything can reach everything."
+
+----- STEP 1.1 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: PC-CLIENT  ->  Desktop tab  ->  Command Prompt  -> type this, Enter
+WHY: proves the HQ computer can reach the Data Centre server.
+
+ping 10.0.3.10
+
+
+----- STEP 1.2 -----------------------------------------------------------
+PROGRAM: VS CODE  (click terminal, paste, Enter)
+WHY: saves a snapshot of the correct routing - my "known good" reference.
+
+python src/build_baseline.py
+
+
+###########################################################################
+ PHASE 2 - "THE SYSTEM DETECTING ALL ATTACKS" (automatic demo)
+###########################################################################
+SAY: "Before I attack the live network, here is my engine on all 3 attacks."
+
+----- STEP 2.1 -----------------------------------------------------------
+PROGRAM: VS CODE  (click terminal, paste, Enter)
+WHY: shows SECURE for all routers, then the 3 attacks with CRITICAL alerts.
+
+python src/cli.py --demo
+
+
+###########################################################################
+ PHASE 3 - "MY DEFENSE BLOCKS THE ATTACK" (defense is ON)
+###########################################################################
+SAY: "I bring a rogue router onto the HQ LAN and make it advertise a fake
+      route to the Data Centre."
+
+----- STEP 3.1 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R-ATTACKER  ->  CLI tab  ->  click black area  -> paste
+WHY: switches on the attacker and starts the blackhole attack.
+
+enable
+configure terminal
+interface g0/0
+ no shutdown
+exit
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0
+exit
+interface loopback0
+ ip address 10.0.3.254 255.255.255.0
+ no shutdown
+end
+
+>>> NOW WAIT ABOUT 40 SECONDS <<<
+
+----- STEP 3.2 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R1-HQ  ->  CLI tab  ->  click black area  -> paste
+WHY: shows the attacker's fake routes being DROPPED by my defense.
+
+enable
+show access-lists
+
+   SAY: "ACL 150's deny counter is climbing - every fake route is blocked."
+
+   Then paste this to show routing is still correct:
+
+show ip route
+
+   SAY: "10.0.3.0/24 is still the real path. The router is immune."
+
+
+###########################################################################
+ PHASE 4 - "WITHOUT THE DEFENSE, THE ATTACK WINS" (defense OFF)
+###########################################################################
+SAY: "Now I temporarily remove the defense to show what the attack does."
+
+----- STEP 4.1 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R1-HQ  ->  CLI tab  ->  click black area  -> paste
+WHY: turns the defense OFF on the HQ router.
+
+configure terminal
+interface g0/0
+ no ip access-group 150 in
+end
+
+>>> NOW WAIT ABOUT 40 SECONDS <<<
+
+----- STEP 4.2  (ATTACK 1: BLACKHOLE) ------------------------------------
+PROGRAM: PACKET TRACER
+STILL ON: R1-HQ  ->  CLI tab  -> paste
+WHY: shows the blackhole has now taken over the route.
+
+show ip route
+
+   SAY: "10.0.3.0/24 now points to 10.0.1.254 - the attacker. Data Centre
+         traffic is hijacked."
+
+----- STEP 4.3 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R-ATTACKER  ->  CLI tab  -> paste
+WHY: stops attack 1 before starting attack 2.
+
+configure terminal
+interface loopback0
+ shutdown
+exit
+
+----- STEP 4.4  (ATTACK 2: SPOOFED DEFAULT ROUTE) ------------------------
+PROGRAM: PACKET TRACER
+STILL ON: R-ATTACKER  ->  CLI tab  -> paste
+WHY: the attacker now pretends to be the gateway for ALL traffic.
+
+ip route 0.0.0.0 0.0.0.0 null0
+router rip
+ default-information originate
+end
+
+>>> NOW WAIT ABOUT 40 SECONDS <<<
+
+----- STEP 4.5 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R1-HQ  ->  CLI tab  -> paste
+WHY: shows the rogue default route has appeared.
+
+show ip route
+
+   SAY: "There is now a default route (0.0.0.0/0) via the attacker. ALL
+         outbound traffic would flow through it."
+
+
+###########################################################################
+ PHASE 5 - "MY TOOL DETECTS IT"
+###########################################################################
+SAY: "I captured those poisoned tables. Here is my detector analysing them."
+
+----- STEP 5.1 -----------------------------------------------------------
+PROGRAM: VS CODE  (click terminal, paste, Enter)
+WHY: scans the captured attacks - raises CRITICAL alerts with auto-fixes.
+
+python src/cli.py --scan data\attacks\*.txt
+
+
+###########################################################################
+ PHASE 6 - "THE FIX RESTORES SAFETY"
+###########################################################################
+
+----- STEP 6.1 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R-ATTACKER  ->  CLI tab  -> paste
+WHY: removes attack 2.
+
+configure terminal
+no router rip
+no ip route 0.0.0.0 0.0.0.0 null0
+end
+
+----- STEP 6.2 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R1-HQ  ->  CLI tab  -> paste
+WHY: switches the defense back ON.
+
+configure terminal
+interface g0/0
+ ip access-group 150 in
+end
+
+>>> NOW WAIT ABOUT 40 SECONDS <<<
+
+----- STEP 6.3 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+STILL ON: R1-HQ  ->  CLI tab  -> paste
+WHY: shows routing is correct again.
+
+show ip route
+
+   SAY: "The fake routes are gone. The network is safe again."
+
+----- STEP 6.4 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: PC-CLIENT  ->  Desktop tab  ->  Command Prompt  -> type, Enter
+WHY: proves normal traffic still works.
+
+ping 10.0.3.10
+
+----- STEP 6.5 -----------------------------------------------------------
+PROGRAM: VS CODE  (click terminal, paste, Enter)
+WHY: the detector confirms the clean table is CLEAN.
+
+python src/detect.py data\live\R1-HQ.txt
+
+
+###########################################################################
+ PHASE 7 - "THE NUMBERS"
+###########################################################################
+
+----- STEP 7.1 -----------------------------------------------------------
+PROGRAM: VS CODE  (click terminal, paste, Enter)
+WHY: prints 100% detection, 0% false positives, under 1 ms.
+
+python src/metrics.py
+
+   Then in VS CODE open the file  reports\metrics_summary.md  and press
+   Ctrl+Shift+V to show it nicely formatted.
+
+
+###########################################################################
+ PHASE 8 - TEARDOWN (after the presentation, privately)
+###########################################################################
+
+----- STEP 8.1 -----------------------------------------------------------
+PROGRAM: PACKET TRACER
+CLICK: R-ATTACKER  ->  CLI tab  -> paste
+WHY: fully switches the attacker off and tidies up.
+
+enable
+configure terminal
+no interface loopback0
+interface g0/0
+ shutdown
+end
+write memory
+
+
+###########################################################################
+ IF SOMETHING GOES WRONG
+###########################################################################
+ - If a live step is slow or odd, just show your SAVED SCREENSHOTS instead.
+   The story is identical and the examiner still sees the proof.
+ - The VS CODE steps (--demo, --scan, metrics.py, detect.py) read saved
+   files and ALWAYS work, even if Packet Tracer is slow.
+
+ THREE QUESTIONS YOU MIGHT GET:
+  * "Is it real-time?"  -> The engine runs in under 1 ms. Packet Tracer
+       can't send data to Python directly, so I feed it captured tables.
+       On real routers it would run on every update.
+  * "Why ACLs, not MD5?" -> Packet Tracer doesn't support RIP MD5 or route
+       filtering, so I used access-lists that do the same job, and my tool
+       also generates the MD5 version for real routers.
+  * "Is 100% real?" -> Yes, on my test set and this network - not a
+       universal guarantee for every possible network.
+===========================================================================

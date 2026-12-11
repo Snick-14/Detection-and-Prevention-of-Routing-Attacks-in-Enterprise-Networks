@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-12-11T08:16:47+00:00",
+  "protocol": "ripv2",
+  "allowed_prefixes": [
+    "10.0.1.0/24",
+    "10.0.2.0/24",
+    "10.0.3.0/24",
+    "172.16.12.0/30",
+    "172.16.23.0/30"
+  ],
+  "default_route_allowed": false,
+  "routers": {
+    "R1-HQ": {
+      "hostname": "R1-HQ",
+      "connected_prefixes": [
+        "10.0.1.0/24",
+        "172.16.12.0/30"
+      ],
+      "connected_interfaces": {
+        "10.0.1.0/24": "GigabitEthernet0/0",
+        "172.16.12.0/30": "GigabitEthernet0/1"
+      },
+      "rip_routes": {
+        "10.0.2.0/24": [
+          {
+            "next_hop": "172.16.12.2",
+            "metric": 1,
+            "interface": "GigabitEthernet0/1"
+          }
+        ],
+        "10.0.3.0/24": [
+          {
+            "next_hop": "172.16.12.2",
+            "metric": 2,
+            "interface": "GigabitEthernet0/1"
+          }
+        ],
+        "172.16.23.0/30": [
+          {
+            "next_hop": "172.16.12.2",
+            "metric": 1,
+            "interface": "GigabitEthernet0/1"
+          }
+        ]
+      },
+      "trusted_neighbors": [
+        {
+          "ip": "172.16.12.2",
+          "interface": "GigabitEthernet0/1"
+        }
+      ],
+      "gateway_of_last_resort": null,
+      "default_route_present": false,
+      "source_sha256": "2e751e23ab82b1bfc9b76575d30fcf7f03b3afffea2feb60edd4fe1d8ddf884d"
+    },
+    "R2-BR": {
+      "hostname": "R2-BR",
+      "connected_prefixes": [
+        "10.0.2.0/24",
+        "172.16.12.0/30",
+        "172.16.23.0/30"
+      ],
+      "connected_interfaces": {
+        "10.0.2.0/24": "GigabitEthernet0/0",
+        "172.16.12.0/30": "GigabitEthernet0/1",
+        "172.16.23.0/30": "GigabitEthernet0/2"
+      },
+      "rip_routes": {
+        "10.0.1.0/24": [
+          {
+            "next_hop": "172.16.12.1",
+            "metric": 1,
+            "interface": "GigabitEthernet0/1"
+          }
+        ],
+        "10.0.3.0/24": [
+          {
+            "next_hop": "172.16.23.2",
+            "metric": 1,
+            "interface": "GigabitEthernet0/2"
+          }
+        ]
+      },
+      "trusted_neighbors": [
+        {
+          "ip": "172.16.12.1",
+          "interface": "GigabitEthernet0/1"
+        },
+        {
+          "ip": "172.16.23.2",
+          "interface": "GigabitEthernet0/2"
+        }
+      ],
+      "gateway_of_last_resort": null,
+      "default_route_present": false,
+      "source_sha256": "db85cebf7370088e95880611bb52eb4b319105c5700e0cd12b61fbbf2f6fbc42"
+    },
+    "R3-DC": {
+      "hostname": "R3-DC",
+      "connected_prefixes": [
+        "10.0.3.0/24",
+        "172.16.23.0/30"
+      ],
+      "connected_interfaces": {
+        "10.0.3.0/24": "GigabitEthernet0/0",
+        "172.16.23.0/30": "GigabitEthernet0/1"
+      },
+      "rip_routes": {
+        "10.0.1.0/24": [
+          {
+            "next_hop": "172.16.23.1",
+            "metric": 2,
+            "interface": "GigabitEthernet0/1"
+          }
+        ],
+        "10.0.2.0/24": [
+          {
+            "next_hop": "172.16.23.1",
+            "metric": 1,
+            "interface": "GigabitEthernet0/1"
+          }
+        ],
+        "172.16.12.0/30": [
+          {
+            "next_hop": "172.16.23.1",
+            "metric": 1,
+            "interface": "GigabitEthernet0/1"
+          }
+        ]
+      },
+      "trusted_neighbors": [
+        {
+          "ip": "172.16.23.1",
+          "interface": "GigabitEthernet0/1"
+        }
+      ],
+      "gateway_of_last_resort": null,
+      "default_route_present": false,
+      "source_sha256": "a283a9c4d8fcffbe26fb5bc35344ca04ec7ca9ab10560de65f0e395268070dc4"
+    }
+  }
+}

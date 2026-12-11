@@ -1,0 +1,199 @@
+===========================================================================
+ RouteGuard - ATTACK + DEFENSE COMMAND REFERENCE
+===========================================================================
+ Rule of thumb:
+   * ATTACK commands  -> paste into  R-ATTACKER  (CLI tab)
+   * DEFENSE commands -> paste into  R1-HQ       (CLI tab)
+   * VERIFY           -> run on      R1-HQ       (show ip route / show access-lists)
+ Always type  enable  first if you see "% Invalid input".
+ After any change, WAIT ~40 seconds (RIP updates every 30 s) before verifying.
+===========================================================================
+
+
+###########################################################################
+ ONE-TIME SETUP
+###########################################################################
+
+----- A) Prepare the attacker (R-ATTACKER) -------------------------------
+enable
+configure terminal
+interface g0/0
+ ip address 10.0.1.254 255.255.255.0
+ no shutdown
+exit
+router rip
+ version 2
+ no auto-summary
+ network 10.0.0.0
+end
+
+----- B) Make sure the defense exists on R1-HQ ---------------------------
+enable
+configure terminal
+no access-list 150
+access-list 150 deny udp any any eq 520
+access-list 150 permit ip any any
+end
+
+
+###########################################################################
+ DEFENSE CONTROL  (always on R1-HQ)
+###########################################################################
+
+----- DEFENSE ON ---------------------------------------------------------
+configure terminal
+interface g0/0
+ ip access-group 150 in
+end
+
+----- DEFENSE OFF --------------------------------------------------------
+configure terminal
+interface g0/0
+ no ip access-group 150 in
+end
+
+----- VERIFY WHICH STATE THE DEFENSE IS IN -------------------------------
+show running-config interface g0/0
+   -> line "ip access-group 150 in" PRESENT  = defense ON
+   -> that line MISSING                        = defense OFF
+
+TIP: after switching the defense ON while an attack is running, type
+     clear ip route *
+     on R1-HQ to refresh the routing table immediately instead of waiting.
+
+
+###########################################################################
+ ATTACK 1 - BLACKHOLE
+###########################################################################
+Idea: the attacker pretends to own the Data Centre subnet (10.0.3.0/24)
+      one hop away, beating the real two-hop path.
+
+--- START THE ATTACK  (R-ATTACKER) ---
+configure terminal
+interface loopback0
+ ip address 10.0.3.254 255.255.255.0
+ no shutdown
+end
+
+--- VERIFY WITH DEFENSE OFF  (R1-HQ) ---   (attack SUCCEEDS)
+show ip route
+   LOOK FOR:  R  10.0.3.0/24 [120/1] via 10.0.1.254
+   MEANING : the Data Centre route points to the ATTACKER. Hijacked.
+
+--- VERIFY WITH DEFENSE ON  (R1-HQ) ---    (attack BLOCKED)
+(turn the defense ON, then:)
+clear ip route *
+show ip route
+   LOOK FOR:  R  10.0.3.0/24 [120/2] via 172.16.12.2
+   MEANING : still the REAL path through the Branch. Attacker ignored.
+show access-lists
+   LOOK FOR:  deny udp any any eq 520 (NN matches)  <- counter rising
+   MEANING : the attacker's fake routes are being dropped.
+
+--- STOP THE ATTACK  (R-ATTACKER) ---
+configure terminal
+interface loopback0
+ shutdown
+end
+
+
+###########################################################################
+ ATTACK 2 - ROUTE POISONING
+###########################################################################
+Idea: the attacker tells R1 the Data Centre is UNREACHABLE (metric 16).
+Note: this one is briefly visible, so capture quickly after the command.
+
+--- START THE ATTACK  (R-ATTACKER) ---
+(first make sure the blackhole loopback is UP so R1 is using the attacker:)
+configure terminal
+interface loopback0
+ ip address 10.0.3.254 255.255.255.0
+ no shutdown
+exit
+(now POISON it - take the fake route away so R1 is told it is down:)
+interface loopback0
+ shutdown
+end
+
+--- VERIFY WITH DEFENSE OFF  (R1-HQ) ---   (attack SUCCEEDS)
+show ip route
+   LOOK FOR:  10.0.3.0/24 is possibly down, routing via 10.0.1.254
+   MEANING : the route has been poisoned (marked unreachable).
+   (If R1 has already fallen back to the real route, redo the shutdown
+    and run show ip route again straight away.)
+
+--- VERIFY WITH DEFENSE ON  (R1-HQ) ---    (attack BLOCKED)
+(turn the defense ON, then:)
+clear ip route *
+show ip route
+   LOOK FOR:  R  10.0.3.0/24 [120/2] via 172.16.12.2
+   MEANING : R1 never accepted the poison; the real route stands.
+
+--- STOP THE ATTACK  (R-ATTACKER) ---
+configure terminal
+no interface loopback0
+end
+
+
+###########################################################################
+ ATTACK 3 - SPOOFED DEFAULT ROUTE
+###########################################################################
+Idea: the attacker advertises 0.0.0.0/0 ("send me EVERYTHING").
+
+--- START THE ATTACK  (R-ATTACKER) ---
+configure terminal
+ip route 0.0.0.0 0.0.0.0 null0
+router rip
+ default-information originate
+end
+
+--- VERIFY WITH DEFENSE OFF  (R1-HQ) ---   (attack SUCCEEDS)
+show ip route
+   LOOK FOR (top):  Gateway of last resort is 10.0.1.254 to network 0.0.0.0
+            (list):  R*  0.0.0.0/0 [120/1] via 10.0.1.254
+   MEANING : the attacker is now the default gateway. All outbound hijacked.
+
+--- VERIFY WITH DEFENSE ON  (R1-HQ) ---    (attack BLOCKED)
+(turn the defense ON, then:)
+clear ip route *
+show ip route
+   LOOK FOR (top):  Gateway of last resort is not set
+   MEANING : no rogue default route. The spoof was dropped.
+
+--- STOP THE ATTACK  (R-ATTACKER) ---
+configure terminal
+no router rip
+no ip route 0.0.0.0 0.0.0.0 null0
+end
+
+
+###########################################################################
+ FULL TEARDOWN  (after you finish)
+###########################################################################
+--- R-ATTACKER ---
+enable
+configure terminal
+no router rip
+no ip route 0.0.0.0 0.0.0.0 null0
+no interface loopback0
+interface g0/0
+ shutdown
+end
+write memory
+
+--- R1-HQ  (leave the defense ON for a clean saved file) ---
+enable
+configure terminal
+interface g0/0
+ ip access-group 150 in
+end
+write memory
+===========================================================================
+ WHAT "SUCCESS" vs "BLOCKED" LOOKS LIKE - QUICK TABLE
+===========================================================================
+ Attack        | Defense OFF (succeeds)              | Defense ON (blocked)
+ --------------+------------------------------------+---------------------------
+ Blackhole     | 10.0.3.0/24 via 10.0.1.254 [120/1] | via 172.16.12.2 [120/2]
+ Poisoning     | 10.0.3.0/24 "is possibly down"     | via 172.16.12.2 [120/2]
+ Spoof default | 0.0.0.0/0 via 10.0.1.254 (gateway) | Gateway of last resort not set
+===========================================================================
